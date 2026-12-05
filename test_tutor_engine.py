@@ -13,7 +13,6 @@ from tutor_engine import (
     PRACTICE_PROBLEM,
     RunAlreadyEndedError,
     TutorSession,
-    handle_show_solution,
     process_learner_message,
     compute_visual_state,
     sanitize_user_message,
@@ -427,7 +426,7 @@ def test_range_update_accepts_both_new_bounds():
 
 
 def test_input_sanitizer_removes_control_characters_and_rejects_long_messages():
-    assert sanitize_user_message("hello\\x00\\x01 world") == "hello world"
+    assert sanitize_user_message("hello\x00\x01 world") == "hello world"
     with pytest.raises(ValueError):
         sanitize_user_message("x" * 2001)
 
