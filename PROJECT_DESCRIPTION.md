@@ -1,0 +1,5 @@
+**AI Learning Companion** is a Socratic tutoring web app that teaches Binary Search without ever spoiling answers prematurely. Learners trace a sorted array (`[3, 8, 12, 17, 23, 31, 38, 42, 56]`, target `31`) across up to three turns while a live search-range diagram visually highlights `low`, `high`, `mid`, and discarded elements.
+
+A Python Flask backend integrates Google's `gemini-3.5-flash-lite` model server-side using structured JSON output (`responseSchema`) grounded strictly in a fixed Concept Card. Gemini evaluates learner traces, detects partial misconceptions, and generates targeted hints or tailored next-step recommendations, while the backend deterministically enforces turn limits, hint caps, prompt-injection immunity, and answer-leak protection.
+
+The tutoring experience flows cleanly from an optional neutral clarifying question to progressive hints (`Hint 1` and `Hint 2`), ending with an animated three-iteration solution walkthrough, an Understanding Summary (`Demonstrated Understanding`, `Developing`, or `Getting Started`), and a **Start New Run** reset.
