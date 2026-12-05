@@ -54,6 +54,8 @@
       const box = document.createElement("div");
       box.className = "diag-cell";
       box.dataset.index = String(idx);
+      box.setAttribute("role", "img");
+      box.setAttribute("aria-label", `Index ${idx}, value ${value}, not currently marked`);
 
       const tag = document.createElement("span");
       tag.className = "diag-tag";
@@ -110,6 +112,8 @@
       if (tag) {
         tag.textContent = tags.join("·");
       }
+      const roleLabel = tags.includes("M") ? "mid" : tags.includes("L") ? "low" : tags.includes("H") ? "high" : (idx < safeLow || idx > safeHigh) ? "discarded" : "in range";
+      cell.setAttribute("aria-label", `Index ${idx}, value ${currentArray[idx]}, ${roleLabel}`);
     });
 
     const leftPct = (safeLow / n) * 100;
@@ -122,6 +126,11 @@
     clearDiagramTimers();
     if (!Array.isArray(sequence) || sequence.length === 0) return;
     lastAnimateSequence = sequence;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      applyDiagramFrame(sequence[sequence.length - 1]);
+      replayDiagramBtn.classList.add("hidden");
+      return;
+    }
     replayDiagramBtn.classList.remove("hidden");
 
     sequence.forEach((step, idx) => {
@@ -164,6 +173,8 @@
     problem.array.forEach((value, idx) => {
       const cell = document.createElement("div");
       cell.className = "array-cell";
+      cell.setAttribute("role", "img");
+      cell.setAttribute("aria-label", `Index ${idx}, value ${value}`);
 
       const indexSpan = document.createElement("span");
       indexSpan.className = "array-index";
