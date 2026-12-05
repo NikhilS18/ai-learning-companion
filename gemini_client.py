@@ -4,12 +4,16 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from typing import Any
 
 import requests
 
 DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
 GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
+GEMINI_RETRY_COUNT = 1
+GEMINI_RETRY_BACKOFF_SECONDS = 0.25
+RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
 
 RESPONSE_SCHEMA = {
     "type": "OBJECT",
@@ -113,24 +117,39 @@ class GeminiClient:
             },
         }
 
-        try:
-            response = requests.post(
-                url,
-                headers=headers,
-                json=payload,
-                timeout=self.timeout_seconds,
-            )
-        except requests.RequestException as exc:
-            raise AIProviderError(f"Network error calling Gemini API: {exc}") from exc
+        response = None
+        for attempt in range(GEMINI_RETRY_COUNT + 1):
+            try:
+                response = requests.post(
+                    url,
+                    headers=headers,
+                    json=payload,
+                    timeout=self.timeout_seconds,
+                )
+            except requests.Timeout as exc:
+                if attempt < GEMINI_RETRY_COUNT:
+                    time.sleep(GEMINI_RETRY_BACKOFF_SECONDS)
+                    continue
+                raise AIProviderError("Gemini API request timed out.") from exc
+            except requests.RequestException as exc:
+                if attempt < GEMINI_RETRY_COUNT:
+                    time.sleep(GEMINI_RETRY_BACKOFF_SECONDS)
+                    continue
+                raise AIProviderError("Network error calling Gemini API.") from exc
 
+            if response.status_code in RETRYABLE_STATUS_CODES and attempt < GEMINI_RETRY_COUNT:
+                time.sleep(GEMINI_RETRY_BACKOFF_SECONDS)
+                continue
+            break
+
+        if response is None:
+            raise AIProviderError("Gemini API did not return a response.")
         if response.status_code == 429:
             raise AIProviderError("Gemini API quota exceeded (429).")
         if response.status_code in (401, 403):
             raise AIProviderError("Gemini API authentication failed.")
         if response.status_code >= 400:
-            raise AIProviderError(
-                f"Gemini API returned HTTP {response.status_code}."
-            )
+            raise AIProviderError(f"Gemini API returned HTTP {response.status_code}.")
 
         try:
             data = response.json()
