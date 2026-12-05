@@ -1,74 +1,126 @@
-# AI Learning Companion — Binary Search (Socratic Tutor)
+# AI Learning Companion — Socratic Binary Search Tutor
 
-## 1. Application Purpose
-**AI Learning Companion** is a full-stack interactive tutoring web application that teaches **Binary Search** strictly through the **Socratic method**. Instead of giving away direct answers, it guides learners step by step across a fixed practice trace (`[3, 8, 12, 17, 23, 31, 38, 42, 56]`, target `31`) using progressive hints, a single optional neutral clarification, a live visual search-range diagram, and an end-of-run Understanding Summary.
+## Overview
+A Flask + Google Gemini learning companion that guides a learner through one fixed Binary Search trace using a Socratic tutoring flow. The learner has at most **3 turns**, **2 hints**, and **1 clarification**. The learner can request **Show Solution** or start a fresh run with **Start New Run**.
 
-## 2. Technology Stack
-- **Frontend:** Plain HTML5, CSS3 (glassmorphism, CSS Grid, keyframe animations), and Vanilla JavaScript (`static/index.html`, `static/style.css`, `static/app.js`)
-- **Backend:** Python 3 + Flask (`app.py`, `tutor_engine.py`, `gemini_client.py`)
-- **AI Provider:** Google Gemini API (free-tier REST endpoint, `gemini-3.5-flash-lite` default via `GEMINI_API_KEY` environment variable)
-- **Testing:** Pytest (`test_tutor_engine.py`)
+The fixed practice array is `[3, 8, 12, 17, 23, 31, 38, 42, 56]`; the target is `31`.
 
-## 3. Setup Instructions (Step by Step)
-1. **Navigate to the project directory:**
-   ```bash
-   cd /Users/nikhil/.gemini/antigravity/scratch/ai-learning-companion
-   ```
-2. **Create and activate a virtual environment (if not already present):**
-   ```bash
-   python3 -m venv .venv
-   source .venv/bin/activate
-   pip install -r requirements.txt
-   ```
-3. **Configure environment variables:**
-   ```bash
-   cp .env.example .env
-   ```
-   Open `.env` and set your Google Gemini API key:
-   ```env
-   GEMINI_API_KEY=your_actual_gemini_api_key
-   GEMINI_MODEL=gemini-3.5-flash-lite
-   PORT=5000
-   ```
-   *(The API key stays strictly server-side and is never exposed in frontend files.)*
-4. **Run the application:**
-   ```bash
-   .venv/bin/python app.py
-   ```
-5. **Open in browser:** Visit `http://127.0.0.1:5000`.
-6. **Run automated tests:**
-   ```bash
-   .venv/bin/pytest -v
-   ```
+## Features
+- Turn-aware Socratic feedback and progressive hints.
+- One optional neutral clarification.
+- Explicit solution reveal and end-of-run understanding label.
+- Live array and search-range visualization.
+- Clearly labelled provider fallback.
+- English Concept Card and English tutor guidance.
+- Keyboard-friendly chat, screen-reader labels, reduced-motion support, and responsive layout.
 
-## 4. AI Integration Explanation
-- **Model Used:** `gemini-3.5-flash-lite` (configurable via `GEMINI_MODEL`), chosen because it is available on Google Gemini's free tier, responds quickly for interactive multi-turn chat, and reliably supports structured JSON output (`responseMimeType: "application/json"` with `responseSchema`).
-- **Server-Side Security & Fallback:** All Gemini calls happen exclusively inside `gemini_client.py` using the `x-goog-api-key` header. If the API fails, times out, lacks credentials, or exceeds quota (HTTP `429`), the backend returns a clearly labelled `"Fallback"` response (`"Fallback: AI temporarily unavailable, try again."`) without consuming the learner's turn or replacing the AI experience.
+## Technology
+- Python 3, Flask
+- Google Gemini REST API via `requests`
+- HTML, CSS, vanilla JavaScript
+- Pytest and Ruff
+- Gunicorn for production WSGI serving
 
-## 5. Prompt Structure & Architecture
-- **Exact Concept Card Grounding:** `tutor_engine.py` embeds the exact 8-bullet Binary Search Concept Card verbatim into the system instruction so the tutor stays strictly within scope.
-- **Turn-Aware System Prompt:** Before calling Gemini, `_build_system_instruction()` injects the learner's upcoming turn (`1`, `2`, or `3`), `hint_count`, `clarification_used`, grading criteria, and misconception-targeting rules (acknowledging partial correctness and targeting the exact missing step).
-- **Structured JSON Contract:** Gemini returns `{message, is_correct, action_type, understanding_label, next_step}`, which Python parses and validates.
-- **Code-Enforced Guardrails:** Application state (`TutorSession`)—not the LLM prompt alone—enforces turn limits, hint caps, clarification eligibility, prompt-injection immunity, answer-leak prevention (`_guard_no_answer_leak`), and summary labels.
+## Architecture
 
-## 6. Interaction Flow Explanation
-- **Turn 1:**
-  - Complete correct trace (`mid` sequence `4, 6, 5`, `low`/`high` updates, index `5`, `3` inspections) → immediate **Summary** (`"Demonstrated Understanding"`).
-  - Essential info missing → **1 neutral Clarifying Question** (no hint counted).
-  - Incorrect or partial attempt → **Hint 1** (targets misconception or guides first `mid` calculation).
-- **Turn 2:**
-  - Correct trace → **Summary** (`"Demonstrated Understanding"` if `0` hints used, `"Developing"` if `>= 1` hint used).
-  - Incorrect/partial → **Hint 1** (if Turn 1 used clarification/redirect) or **Hint 2** (guides narrowing the range after the second comparison).
-- **Turn 3 (Final Turn):**
-  - Correct trace → **Summary**.
-  - Incorrect/partial/off-topic → **Reference Solution Reveal** + **Summary** (`"Getting Started"`) + animated 3-iteration visual diagram.
-- **Special Rules:**
-  - Maximum 3 turns, 2 hints, 1 clarifying question.
-  - Empty/off-topic/prompt-injection inputs consume 1 turn and redirect without counting as a hint or revealing the solution.
-  - Clicking **Show Solution** or asking `"Show me the answer"` reveals the solution immediately, ends the run, and counts as the current turn.
-  - **Start New Run** resets all counters, flags, diagram state, and conversation history.
+```text
+Browser (static/index.html, style.css, app.js)
+                 |
+                 | JSON requests
+                 v
+             Flask app.py
+       routes, sessions, validation
+                 |
+                 v
+        tutor_engine.py
+   state machine, limits, prompt,
+   input checks, visual range rules
+                 |
+                 v
+         gemini_client.py
+   timeout, one retry, JSON parsing
+                 |
+                 v
+             Gemini API
 
-## 7. Known Limitations
-- **In-Memory Sessions:** `TutorSession` objects are stored in server memory (`sessions` dictionary in `app.py`); restarting the Flask server clears active sessions.
-- **Single Fixed Practice Problem:** Currently focused on the canonical 9-element array (`[3, 8, 12, 17, 23, 31, 38, 42, 56]`, target `31`) rather than user-uploaded custom arrays.
-- **Free-Tier Rate Limits:** Heavy rapid requests may hit Gemini free-tier rate/quota limits, triggering the clearly labelled fallback banner until quota resets.
+Tests: test_tutor_engine.py -> mocked Gemini client / Flask test client
+```
+
+## Main modules
+- **`app.py`** — application factory, HTTP routes, in-memory sessions, request validation, and static cache headers.
+- **`tutor_engine.py`** — authoritative tutoring state, turn/hint/clarification rules, prompt construction, input sanitation, response guardrails, and range visualization state.
+- **`gemini_client.py`** — server-side Gemini REST requests, timeout/retry policy, and structured JSON parsing.
+- **`static/`** — accessible browser interface and client-side interaction.
+- **`test_tutor_engine.py`** — deterministic tests using a fake Gemini client and mocked HTTP calls.
+
+## Prompt structure and response contract
+The system instruction is assembled from:
+1. The English Binary Search Concept Card.
+2. The fixed practice array and target.
+3. The current turn, hint count, and clarification status.
+4. Grading criteria, misconception targeting, and allowed outcomes.
+5. A requirement to return JSON using the existing response fields.
+
+The expected JSON fields remain:
+`message`, `is_correct`, `action_type`, `understanding_label`, and `next_step`.
+
+## Application-enforced limits
+The application state machine enforces these limits; the model prompt is not the only guard:
+- `MAX_TURNS = 3`
+- `MAX_HINTS = 2`
+- `MAX_CLARIFICATIONS = 1`
+- Learner messages are limited to 2,000 characters.
+- Prompt-injection patterns are intercepted before the message is sent to Gemini.
+- Hint/clarification responses are checked for answer leakage.
+- A provider failure returns a labelled fallback without consuming a turn.
+
+## Setup and local run
+
+Use Python 3.10 or newer.
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+```
+
+Create a local `.env` file using your own private Gemini configuration. Do not paste credentials into source files, frontend assets, issues, or commits. The server reads the key from its environment; it is never needed by the browser.
+
+Run locally:
+
+```bash
+python app.py
+```
+
+Open `http://127.0.0.1:5000`.
+
+## How to run tests
+
+The tests use fakes/mocks and do not need a real Gemini API key.
+
+```bash
+python -m pytest -q
+ruff check .
+```
+
+## Production start command
+
+```bash
+gunicorn app:app
+```
+
+Set the hosting provider's port/bind configuration as required by that platform.
+
+## Security notes
+- Keep the Gemini API key server-side in environment configuration.
+- Never commit `.env`, credentials, or API keys.
+- Browser code must not call Gemini directly.
+- Learner input is length-limited and control characters are removed.
+- Tutor output is inserted as text in the browser, not interpreted as HTML.
+- Automated tests mock Gemini network calls.
+
+## Known limitations
+- Sessions are stored in process memory and are lost when the server restarts; multiple production workers do not share session state.
+- The application supports one fixed Binary Search exercise, not arbitrary learner-provided arrays.
+- Gemini free-tier quotas and network availability can trigger the fallback response.
+- A source-level test run and a fresh external AI evaluation are still required after deployment; evaluation scores cannot be guaranteed by code changes alone.

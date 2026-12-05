@@ -17,7 +17,9 @@ from tutor_engine import (
     RunAlreadyEndedError,
     TutorSession,
     handle_show_solution,
+    MAX_MESSAGE_LENGTH,
     process_learner_message,
+    sanitize_user_message,
 )
 
 load_dotenv(Path(__file__).resolve().with_name(".env"))
@@ -26,11 +28,13 @@ load_dotenv(Path(__file__).resolve().with_name(".env"))
 def create_app(ai_client: GeminiClient | None = None) -> Flask:
     """Application factory for the Flask backend."""
     app = Flask(__name__, static_folder="static", static_url_path="/static")
+    app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 3600
     client = ai_client or GeminiClient()
     sessions: dict[str, TutorSession] = {}
     sessions_lock = Lock()
 
     def _get_or_create_session(session_id: str | None) -> TutorSession:
+        """Return an existing session or create and register a new one."""
         with sessions_lock:
             if session_id and session_id in sessions:
                 return sessions[session_id]
@@ -39,21 +43,29 @@ def create_app(ai_client: GeminiClient | None = None) -> Flask:
             return new_session
 
     def _public_problem_payload() -> dict[str, Any]:
+        """Return the immutable practice-problem fields exposed to the browser."""
         return {
             "array": PRACTICE_PROBLEM["array"],
             "target": PRACTICE_PROBLEM["target"],
         }
 
+    @app.after_request
+    def set_static_cache_headers(response: Any) -> Any:
+        """Cache version-stable static assets for one hour."""
+        if request.path.startswith("/static/"):
+            response.headers["Cache-Control"] = "public, max-age=3600"
+        return response
+
     @app.get("/")
-    def index():
+    def index() -> Any:
         return send_from_directory(app.static_folder, "index.html")
 
     @app.get("/api/health")
-    def health():
+    def health() -> Any:
         return jsonify({"status": "ok"})
 
     @app.post("/api/session")
-    def create_session():
+    def create_session() -> Any:
         session = _get_or_create_session(None)
         return jsonify(
             {
@@ -64,7 +76,7 @@ def create_app(ai_client: GeminiClient | None = None) -> Flask:
         )
 
     @app.post("/api/chat")
-    def chat():
+    def chat() -> Any:
         payload = request.get_json(silent=True) or {}
         session_id = payload.get("session_id")
         if not session_id:
@@ -75,7 +87,11 @@ def create_app(ai_client: GeminiClient | None = None) -> Flask:
         if session is None:
             return jsonify({"error": "Invalid or expired session_id."}), 404
 
-        user_message = payload.get("message", "")
+        try:
+            user_message = sanitize_user_message(payload.get("message", ""))
+        except ValueError as exc:
+            return jsonify({"error": str(exc), "max_length": MAX_MESSAGE_LENGTH}), 400
+
         try:
             with sessions_lock:
                 result = process_learner_message(session, user_message, client)
@@ -85,7 +101,7 @@ def create_app(ai_client: GeminiClient | None = None) -> Flask:
         return jsonify(result)
 
     @app.post("/api/show-solution")
-    def show_solution():
+    def show_solution() -> Any:
         payload = request.get_json(silent=True) or {}
         session_id = payload.get("session_id")
         if not session_id:
@@ -105,7 +121,7 @@ def create_app(ai_client: GeminiClient | None = None) -> Flask:
         return jsonify(result)
 
     @app.post("/api/reset")
-    def reset_run():
+    def reset_run() -> Any:
         payload = request.get_json(silent=True) or {}
         old_session_id = payload.get("session_id")
         with sessions_lock:

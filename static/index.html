@@ -13,20 +13,21 @@
   <link rel="stylesheet" href="/static/style.css" />
 </head>
 <body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
   <div class="app-shell">
     <header class="top-bar">
       <div class="brand">
         <h1>AI Learning Companion</h1>
         <p class="subtitle">Socratic Binary Search Tutor</p>
       </div>
-      <div class="status-pills" aria-label="Run progress counters">
+      <div class="status-pills" aria-label="Run progress counters" aria-live="polite" aria-atomic="true">
         <span class="pill" id="turn-counter">Turn: 0 / 3</span>
         <span class="pill" id="hint-counter">Hints: 0 / 2</span>
         <span class="pill" id="clarification-counter">Clarification: 0 / 1</span>
       </div>
     </header>
 
-    <main class="layout">
+    <main class="layout" id="main-content">
       <aside class="reference-panel">
         <section class="card problem-card" aria-labelledby="problem-heading">
           <div class="card-header">
@@ -46,12 +47,12 @@
         <section class="card diagram-card" id="range-diagram-card" aria-labelledby="diagram-heading">
           <div class="card-header">
             <h2 id="diagram-heading">Live Search Range</h2>
-            <button type="button" id="replay-diagram-btn" class="btn-mini hidden">
+            <button type="button" id="replay-diagram-btn" class="btn-mini hidden" aria-label="Replay Binary Search visualization steps">
               Replay Steps
             </button>
           </div>
           <p id="diagram-caption" class="diagram-caption">Active range: low = 0, high = 8</p>
-          <div class="diagram-visual" id="diagram-visual" aria-label="Binary Search range visualizer"></div>
+          <div class="diagram-visual" id="diagram-visual" role="group" aria-label="Binary Search range visualizer. Each cell announces its index, value, and current role."></div>
           <div class="diagram-track" aria-hidden="true">
             <div class="diagram-span" id="diagram-span"></div>
           </div>
@@ -75,7 +76,7 @@
             <p class="chat-hint">Max 3 turns &middot; Socratic guidance, never spoils early</p>
           </div>
           <div class="header-actions">
-            <button type="button" id="show-solution-btn" class="btn btn-secondary">
+            <button type="button" id="show-solution-btn" class="btn btn-secondary" aria-label="Show the complete Binary Search solution">
               Show Solution
             </button>
           </div>
@@ -86,7 +87,7 @@
           <span id="fallback-text">AI temporarily unavailable, try again.</span>
         </div>
 
-        <div id="chat-messages" class="chat-messages" aria-live="polite"></div>
+        <div id="chat-messages" class="chat-messages" role="log" aria-live="polite" aria-relevant="additions text" aria-label="Tutoring conversation"></div>
 
         <div id="summary-card" class="summary-card hidden" aria-live="polite">
           <div class="summary-top">
@@ -98,7 +99,7 @@
             <strong>Next Step Recommendation:</strong>
             <p id="summary-next-step"></p>
           </div>
-          <button type="button" id="new-run-btn" class="btn btn-primary">
+          <button type="button" id="new-run-btn" class="btn btn-primary" aria-label="Start a new Binary Search tutoring run">
             Start New Run
           </button>
         </div>
@@ -107,10 +108,12 @@
           <label for="message-input" class="sr-only">Your Binary Search trace attempt</label>
           <textarea
             id="message-input"
+            aria-label="Your Binary Search trace attempt"
             rows="2"
+            maxlength="2000"
             placeholder="Write your Binary Search trace here (e.g., low, high, mid steps, final index, inspections)..."
           ></textarea>
-          <button type="submit" id="send-btn" class="btn btn-primary">
+          <button type="submit" id="send-btn" class="btn btn-primary" aria-label="Send your Binary Search attempt">
             Send
           </button>
         </form>
@@ -118,6 +121,6 @@
     </main>
   </div>
 
-  <script src="/static/app.js"></script>
+  <script src="/static/app.js" defer></script>
 </body>
 </html>
