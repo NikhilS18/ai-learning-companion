@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from app import create_app
-from gemini_client import AIProviderError
+from gemini_client import AIProviderError, GeminiClient
 from tutor_engine import (
     CONCEPT_CARD,
     PRACTICE_PROBLEM,
@@ -15,6 +15,8 @@ from tutor_engine import (
     TutorSession,
     handle_show_solution,
     process_learner_message,
+    compute_visual_state,
+    sanitize_user_message,
 )
 
 
@@ -397,3 +399,92 @@ def test_visual_state_updates_for_hints_and_solution_animation():
     assert seq[2]["low"] == 5 and seq[2]["high"] == 5 and seq[2]["mid"] == 5
 
 
+
+
+
+def test_range_update_preserves_high_when_only_low_is_mentioned():
+    visual = compute_visual_state("hint", "low = 4", 1, previous_low=2, previous_high=7)
+    assert visual["low"] == 4
+    assert visual["high"] == 7
+
+
+def test_range_update_preserves_low_when_only_high_is_mentioned():
+    visual = compute_visual_state("hint", "high = 5", 1, previous_low=4, previous_high=8)
+    assert visual["low"] == 4
+    assert visual["high"] == 5
+
+
+def test_range_update_preserves_both_bounds_when_neither_is_mentioned():
+    visual = compute_visual_state("hint", "Try comparing the middle value.", 1, previous_low=3, previous_high=6)
+    assert visual["low"] == 3
+    assert visual["high"] == 6
+
+
+def test_range_update_accepts_both_new_bounds():
+    visual = compute_visual_state("hint", "low = 2 and high = 6", 1, previous_low=0, previous_high=8)
+    assert visual["low"] == 2
+    assert visual["high"] == 6
+
+
+def test_input_sanitizer_removes_control_characters_and_rejects_long_messages():
+    assert sanitize_user_message("hello\\x00\\x01 world") == "hello world"
+    with pytest.raises(ValueError):
+        sanitize_user_message("x" * 2001)
+
+
+def test_concept_card_is_english_only():
+    assert all("Agar" not in line and "dhoondhna" not in line for line in CONCEPT_CARD)
+    assert "Find a target in a sorted array" in CONCEPT_CARD
+
+
+def test_gemini_retries_once_after_transient_http_failure(monkeypatch):
+    import gemini_client
+
+    calls = []
+    class Response:
+        def __init__(self, status_code, body=None):
+            self.status_code = status_code
+            self._body = body or {}
+
+        def json(self):
+            return self._body
+
+    success = Response(200, {"candidates": [{"content": {"parts": [{"text": '{"message":"Try again","is_correct":"false","action_type":"hint","understanding_label":null,"next_step":null}'}]}}]})
+    responses = [Response(503), success]
+
+    def fake_post(*args, **kwargs):
+        calls.append(kwargs)
+        return responses.pop(0)
+
+    monkeypatch.setattr(gemini_client.requests, "post", fake_post)
+    monkeypatch.setattr(gemini_client.time, "sleep", lambda _delay: None)
+    client = GeminiClient(api_key="test-key", model="test-model")
+    result = client.generate_structured_response("system", [{"role": "user", "parts": [{"text": "hello"}]}])
+    assert result["message"] == "Try again"
+    assert len(calls) == 2
+    assert all(call["timeout"] == 20 for call in calls)
+
+
+def test_gemini_timeout_retries_once_then_returns_provider_error(monkeypatch):
+    import gemini_client
+
+    calls = []
+    def fake_post(*args, **kwargs):
+        calls.append(kwargs)
+        raise gemini_client.requests.Timeout("timeout")
+
+    monkeypatch.setattr(gemini_client.requests, "post", fake_post)
+    monkeypatch.setattr(gemini_client.time, "sleep", lambda _delay: None)
+    client = GeminiClient(api_key="test-key", model="test-model")
+    with pytest.raises(AIProviderError, match="timed out"):
+        client.generate_structured_response("system", [])
+    assert len(calls) == 2
+
+
+def test_flask_rejects_oversized_chat_message():
+    app = create_app(ai_client=FakeGeminiClient([]))
+    client = app.test_client()
+    session = client.post("/api/session").get_json()["state"]["session_id"]
+    response = client.post("/api/chat", json={"session_id": session, "message": "x" * 2001})
+    assert response.status_code == 400
+    assert response.get_json()["max_length"] == 2000
