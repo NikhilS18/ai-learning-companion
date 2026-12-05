@@ -13,17 +13,6 @@ MAX_TURNS = 3
 MAX_HINTS = 2
 MAX_CLARIFICATIONS = 1
 MAX_MESSAGE_LENGTH = 2000
-CONCEPT_CARD_TEXT = "\n".join([
-    "Find a target in a sorted array",
-    "low = first index, high = last index",
-    "mid = floor((low + high) / 2)",
-    "If array[mid] == target, the target is found",
-    "If array[mid] < target, low = mid + 1 (search the right half)",
-    "If array[mid] > target, high = mid - 1 (search the left half)",
-    "Repeat while low <= high",
-    "If low > high, the target is not present",
-])
-
 # Exact Concept Card material from specification — do not add extra concepts.
 CONCEPT_CARD = [
     "Find a target in a sorted array",
@@ -35,6 +24,7 @@ CONCEPT_CARD = [
     "Repeat while low <= high",
     "If low > high, the target is not present",
 ]
+CONCEPT_CARD_TEXT = "\\n".join(f"- {line}" for line in CONCEPT_CARD)
 
 PRACTICE_PROBLEM = {
     "array": [3, 8, 12, 17, 23, 31, 38, 42, 56],
