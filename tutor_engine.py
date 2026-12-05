@@ -12,17 +12,28 @@ from gemini_client import AIProviderError, GeminiClient
 MAX_TURNS = 3
 MAX_HINTS = 2
 MAX_CLARIFICATIONS = 1
+MAX_MESSAGE_LENGTH = 2000
+CONCEPT_CARD_TEXT = "\n".join([
+    "Find a target in a sorted array",
+    "low = first index, high = last index",
+    "mid = floor((low + high) / 2)",
+    "If array[mid] == target, the target is found",
+    "If array[mid] < target, low = mid + 1 (search the right half)",
+    "If array[mid] > target, high = mid - 1 (search the left half)",
+    "Repeat while low <= high",
+    "If low > high, the target is not present",
+])
 
 # Exact Concept Card material from specification — do not add extra concepts.
 CONCEPT_CARD = [
-    "Sorted array mein target dhoondhna",
+    "Find a target in a sorted array",
     "low = first index, high = last index",
-    "mid = floor((low+high)/2)",
-    "Agar array[mid] == target, found",
-    "Agar array[mid] < target, low = mid+1 (right half search)",
-    "Agar array[mid] > target, high = mid-1 (left half search)",
+    "mid = floor((low + high) / 2)",
+    "If array[mid] == target, the target is found",
+    "If array[mid] < target, low = mid + 1 (search the right half)",
+    "If array[mid] > target, high = mid - 1 (search the left half)",
     "Repeat while low <= high",
-    "Agar low > high, target nahi mila",
+    "If low > high, the target is not present",
 ]
 
 PRACTICE_PROBLEM = {
@@ -115,6 +126,9 @@ class TutorSession:
     understanding_label: str | None = None
     next_step: str | None = None
     history: list[dict[str, Any]] = field(default_factory=list)
+    visual_low: int = 0
+    visual_high: int = 8
+    visual_mid: int | None = None
 
     def to_public_state(self) -> dict[str, Any]:
         return {
@@ -130,6 +144,21 @@ class TutorSession:
             "understanding_label": self.understanding_label,
             "next_step": self.next_step,
         }
+
+
+def sanitize_user_message(value: Any) -> str:
+    """Remove unsafe control characters and enforce the learner-message size limit."""
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        raise ValueError("message must be a string.")
+    cleaned = "".join(
+        char for char in value
+        if char in "\n\t" or (ord(char) >= 32 and ord(char) != 127)
+    )
+    if len(cleaned) > MAX_MESSAGE_LENGTH:
+        raise ValueError(f"message must be {MAX_MESSAGE_LENGTH} characters or fewer.")
+    return cleaned.strip()
 
 
 def detect_prompt_injection(text: str) -> bool:
@@ -185,6 +214,7 @@ def _guard_no_answer_leak(message: str, action_type: str, hint_number: int) -> s
 
 
 def _ensure_next_step(candidate: Any, *, default_extension: bool) -> str:
+    """Return a valid next-step string or the appropriate built-in recommendation."""
     if isinstance(candidate, str) and candidate.strip():
         return candidate.strip()
     return DEFAULT_EXTENSION_NEXT_STEP if default_extension else DEFAULT_GAP_NEXT_STEP
@@ -205,7 +235,8 @@ def _ensure_solution_message(ai_message: str) -> str:
 
 
 def _build_system_instruction(session: TutorSession, upcoming_turn: int, force_solution: bool = False) -> str:
-    concept_lines = "\n".join(f"- {line}" for line in CONCEPT_CARD)
+    """Build turn-specific instructions using cached static Concept Card text."""
+    concept_lines = CONCEPT_CARD_TEXT
     next_hint_number = 1 if session.hint_count == 0 else 2
 
     if force_solution:
@@ -286,7 +317,7 @@ def _build_system_instruction(session: TutorSession, upcoming_turn: int, force_s
         "- Mark is_correct='true' ONLY if the learner accurately covers the mid sequence (4, 6, 5), "
         "low/high updates (or right/left half choices), final index 5, and 3 middle elements inspected.\n"
         "- Partial progress (e.g., got mid=4 right but missing remaining steps or wrong final count) MUST be marked is_correct='partial' or 'false'.\n"
-        "- Match the learner's language style (English or Hinglish) concisely.\n\n"
+        "- Respond in clear, concise English only.\n\n"
         f"{turn_rules}\n\n"
         "Return ONLY valid JSON matching the schema with keys: "
         "message, is_correct, action_type, understanding_label, next_step."
@@ -294,8 +325,9 @@ def _build_system_instruction(session: TutorSession, upcoming_turn: int, force_s
 
 
 def _build_contents(session: TutorSession, user_message: str) -> list[dict[str, Any]]:
+    """Build compact Gemini context from only the latest four conversation entries."""
     contents: list[dict[str, Any]] = []
-    for item in session.history:
+    for item in session.history[-4:]:
         role = "user" if item["role"] == "learner" else "model"
         contents.append({"role": role, "parts": [{"text": item["text"]}]})
     contents.append({"role": "user", "parts": [{"text": user_message}]})
@@ -332,8 +364,14 @@ def _extract_index(pattern: str, text: str) -> int | None:
     return val if 0 <= val <= 8 else None
 
 
-def compute_visual_state(action_type: str, message: str, hint_count: int) -> dict[str, Any]:
-    """Compute search-range visual diagram state from tutor action & discussed indices."""
+def compute_visual_state(
+    action_type: str,
+    message: str,
+    hint_count: int,
+    previous_low: int = 0,
+    previous_high: int = 8,
+) -> dict[str, Any]:
+    """Compute diagram state while preserving bounds omitted from the latest reply."""
     if action_type in ("solution_reveal", "summary"):
         return {
             "low": 5,
@@ -351,16 +389,10 @@ def compute_visual_state(action_type: str, message: str, hint_count: int) -> dic
     elif mid is None and re.search(r"\barray\[\s*6\s*\]", message, re.I):
         mid = 6
 
-    if low is None and high is None:
-        if action_type == "hint" and hint_count >= 2:
-            low, high = 5, 8
-        else:
-            low, high = 0, 8
-    else:
-        low = 0 if low is None else low
-        high = 8 if high is None else high
-        if low > high:
-            low, high = 0, 8
+    low = previous_low if low is None else low
+    high = previous_high if high is None else high
+    if low > high:
+        low, high = previous_low, previous_high
 
     caption = f"Active range: low = {low}, high = {high}"
     if mid is not None:
@@ -392,8 +424,18 @@ def _build_turn_response(
         "action_type": action_type,
         "understanding_label": understanding_label,
         "next_step": next_step,
-        "visual_state": compute_visual_state(action_type, message, session.hint_count),
+        "visual_state": compute_visual_state(
+            action_type,
+            message,
+            session.hint_count,
+            previous_low=session.visual_low,
+            previous_high=session.visual_high,
+        ),
     }
+    visual = tutor_response["visual_state"]
+    session.visual_low = visual["low"]
+    session.visual_high = visual["high"]
+    session.visual_mid = visual["mid"]
     return {
         "is_fallback": False,
         "tutor_response": tutor_response,
