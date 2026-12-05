@@ -18,6 +18,8 @@ from tutor_engine import (
     TutorSession,
     handle_show_solution,
     process_learner_message,
+    MAX_MESSAGE_LENGTH,
+    sanitize_user_message,
 )
 
 load_dotenv(Path(__file__).resolve().with_name(".env"))
@@ -26,6 +28,7 @@ load_dotenv(Path(__file__).resolve().with_name(".env"))
 def create_app(ai_client: GeminiClient | None = None) -> Flask:
     """Application factory for the Flask backend."""
     app = Flask(__name__, static_folder="static", static_url_path="/static")
+    app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 3600
     client = ai_client or GeminiClient()
     sessions: dict[str, TutorSession] = {}
     sessions_lock = Lock()
@@ -43,6 +46,13 @@ def create_app(ai_client: GeminiClient | None = None) -> Flask:
             "array": PRACTICE_PROBLEM["array"],
             "target": PRACTICE_PROBLEM["target"],
         }
+
+    @app.after_request
+    def set_static_cache_headers(response):
+        """Cache version-stable static assets for one hour."""
+        if request.path.startswith("/static/"):
+            response.headers["Cache-Control"] = "public, max-age=3600"
+        return response
 
     @app.get("/")
     def index():
@@ -75,7 +85,11 @@ def create_app(ai_client: GeminiClient | None = None) -> Flask:
         if session is None:
             return jsonify({"error": "Invalid or expired session_id."}), 404
 
-        user_message = payload.get("message", "")
+        try:
+            user_message = sanitize_user_message(payload.get("message", ""))
+        except ValueError as exc:
+            return jsonify({"error": str(exc), "max_length": MAX_MESSAGE_LENGTH}), 400
+
         try:
             with sessions_lock:
                 result = process_learner_message(session, user_message, client)
