@@ -24,7 +24,7 @@ CONCEPT_CARD = [
     "Repeat while low <= high",
     "If low > high, the target is not present",
 ]
-CONCEPT_CARD_TEXT = "\\n".join(f"- {line}" for line in CONCEPT_CARD)
+CONCEPT_CARD_TEXT = "\n".join(f"- {line}" for line in CONCEPT_CARD)
 
 PRACTICE_PROBLEM = {
     "array": [3, 8, 12, 17, 23, 31, 38, 42, 56],
