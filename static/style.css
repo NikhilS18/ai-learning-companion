@@ -885,3 +885,46 @@ code {
     align-items: stretch;
   }
 }
+
+
+/* Accessibility and small-screen safeguards */
+.skip-link {
+  position: absolute;
+  z-index: 1000;
+  top: 8px;
+  left: 8px;
+  padding: 10px 14px;
+  transform: translateY(-160%);
+  border-radius: 8px;
+  background: #ffffff;
+  color: #0f172a;
+  font-weight: 700;
+}
+.skip-link:focus { transform: translateY(0); }
+:focus-visible {
+  outline: 3px solid #0f172a;
+  outline-offset: 3px;
+}
+button:focus-visible, textarea:focus-visible, a:focus-visible {
+  outline: 3px solid #0f172a;
+  outline-offset: 3px;
+}
+.array-cell, .diag-cell { min-width: 0; }
+@media (max-width: 520px) {
+  .layout { min-width: 0; }
+  .array-visual, .diagram-visual { gap: 3px; }
+  .array-cell { padding: 6px 1px; }
+  .array-index, .diag-idx { font-size: 0.56rem; }
+  .array-val, .diag-val { font-size: clamp(0.62rem, 2.8vw, 0.78rem); }
+  .status-pills { gap: 6px; }
+  .pill { padding: 6px 9px; font-size: 0.7rem; }
+  .msg { max-width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
